@@ -6,13 +6,13 @@ Brainstorming notes (not yet implemented). The aim is to split online mixed-laye
 
 In MOM5 (`compute_budget_mld` in `ocean_tracer_diag.F90`), every `*_in_mld` diagnostic is computed at every time step. The MLD H(t) is recomputed, each 3D tendency is weighted by the fraction of each layer inside the mixed layer, summed and divided by H.
 
-Surface fluxes (`swflx`, `lw_heat`, `sens_heat`, `evap_heat`, ...) are placed in layer 1 only. For a surface flux X the online term is therefore
+Surface fluxes (`swflx`, `lw_heat`, `sens_heat`, `evap_heat`, PME and ice-ocean etc...) are placed in layer 1 only. For a surface flux X the online term is therefore
 
     T = < X u >,   u = w1 / H  (= 1/H whenever H exceeds the top-layer thickness)
 
 where < > is the time average over the diagnostic period (here, a day) and w1 is the fraction of layer 1 inside the mixed layer.
 
-## Decomposition for non-penetrative fluxes (LW, sensible, latent, SW at the surface)
+## Decomposition for non-penetrative fluxes (LW, sensible, latent, SW at the surface, PME, ice-ocean)
 
 Define the climatology (subscript c) as a smoothed day-of-year mean of the instantaneous fields, so that X_c and u_c are effectively constant within a day. Then the climatology operation commutes with the daily average: a single quantity's climatology does not create cross terms with the daily averaging, because it varies slowly over a day.
 
@@ -41,14 +41,8 @@ Its inputs are the online T, the daily means Xbar and ubar, and their climatolog
 ## What needs to be saved
 
 - X (daily mean) and T are already saved (`ocean_daily.nc`, `*_in_mld` outputs).
-- **New 2D diagnostic: ubar = <1/H>** (strictly <w1/H>). This is `compute_budget_mld` applied to a unit flux in layer 1. Using 1/<H> from the daily-mean `mld` instead introduces a Jensen bias that cannot be separated from the real covariance (and is what the current offline daily method effectively uses).
+- **New 2D diagnostic: ubar = <1/H>** (strictly <w1/H>). This is `compute_budget_mld` applied to a unit flux in layer 1. Using 1/<H> from the daily-mean `mld` instead introduces a Jensen bias that cannot be separated from the real covariance.
 - Without any new output, R_X = T_X / Xbar (the flux-weighted mean 1/H) is exact but folds the covariance into the depth factor, and is ill-conditioned where Xbar ~ 0 (sensible heat, polar night).
-
-## Caveats
-
-- This works because surface heating has a prescribed vertical structure (layer 1). Advection, vertical mixing and eddy terms have dynamically determined profiles and would need 3D information.
-- Entrainment is a residual and is already entirely a depth effect.
-- Frazil, river, ice-melt/pme heat terms are not in the current offline daily approximation and matter in polar regions.
 
 ## Cheap test with existing output
 
@@ -56,7 +50,7 @@ Compute R_X = T_X / Xbar from the existing online daily output, and regress its 
 
 ## Shortwave penetration
 
-With `sw_frac_top = 0` (MOM5 default, not set in the ACCESS-OM2 025deg_jra55_iaf config) the full `swflx` S is applied in layer 1 and `sw_heat` only redistributes it downward. The online term is
+With `sw_frac_top = 0` (MOM5 default and as used in ACCESS-OM2), the full `swflx` S is applied in layer 1 and `sw_heat` only redistributes it downward. The online term is
 
     T_SWP = - < S phi(H) / H >
 
@@ -100,26 +94,8 @@ Offline, for each flux X with multiplier m (m = u for non-penetrative fluxes, m 
 Checks and caveats:
 
 - The third term is the full nonlinear flux-depth covariance. It is diagnosed exactly, not assumed small, and the first two terms can be compared with it.
-- Frazil, river and pme/ice-melt heat terms need checking individually. Any that are applied in layer 1 only reuse `ubar`; frazil is a 3D term (applied where the temperature drops below freezing) and would need the treatment below.
+- Frazil and river are 3D terms and so can't be decomposed this way.
 - Terms are only exact for the budget definition used (instantaneous H with the top-cell fraction), which is the one the online diagnostics already use.
-
-### Decomposing the other terms (advection etc.)
-
-Splitting advection (and vertical mixing, eddy mixing) into contributions from C - C_H, **v** and H is not practical. The integrand is a product of 3D fields integrated over a region whose depth is set by H, so the split needs the covariance of C' and **v**' (and the H-dependent domain), i.e. high-frequency 3D output. Daily means are not enough (<Cv> != Cbar vbar), and daily 3D output over the climatology period is impractical.
-
-A partial split is cheap. Every online term has the form T = < G(H) u >, with u = 1/H and G(H) = integral of the tendency from the surface to H (W/m^2). This is the same structure as the surface fluxes, with X = G, so the same algebra applies:
-
-    T' = u_c Gbar' + G_c ubar' + ( <G'u'> - <G'u'>_c )
-
-- u_c Gbar': anomalous column-integrated convergence acting on the climatological dilution (1/H).
-- G_c ubar': anomalous dilution acting on the climatological convergence.
-- The covariance term is again exact, as a residual.
-
-New output: the un-normalised `compute_budget_mld` (sum of w_k A_k, without dividing by H) for each term group, as a 2D field. ubar is already needed above.
-
-Limit: this separates only the explicit 1/H dilution. H also sets the integration depth, so Gbar' still contains an H effect, and cannot be split into C, **v** and H contributions without 3D information. Entrainment is a residual and is decomposed last, from the others.
-
-Possible (untested) route to a full split: because the decomposition is nonlinear in the 3D fields it cannot be done from daily means offline, so it would have to be done online with the climatology known in advance. The climatological 3D fields (C, **v**; 365 or 12 fields, not 30 years) could be built from existing monthly-mean 3D output, then a re-run of the period of interest (from restarts) would diagnose the advection term with climatological fields substituted for one factor at a time. This needs a MOM5 code change and re-runs, and the substitution is non-trivial given the nonlinear advection scheme. Seems like it would be a big project...
 
 ## Side note: the current daily offline approach
 
