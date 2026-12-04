@@ -11,7 +11,9 @@ sleep_time = 0
 dry = False
 
 # Submit a job for each year:
-os.chdir('tmp_qsub_scripts/')
+script_dir = os.path.dirname(os.path.abspath(__file__))
+os.makedirs(os.path.join(script_dir, 'tmp_qsub_scripts'), exist_ok=True)
+os.chdir(os.path.join(script_dir, 'tmp_qsub_scripts'))
 for output in outputs:
     for month in months:
         arguments = {'XXOUTPUTXX':str(output),
@@ -19,7 +21,7 @@ for output in outputs:
                         }
     
         fscr = 'process_offline_daily_budget_output_' + str(output) + '_month_' + str(month) + '.sub'
-        os.system('cp ../process_offline_daily_budget_month.sub ' + fscr)
+        os.system('cp ' + script_dir + '/process_offline_daily_budget_month.sub ' + fscr)
         with fileinput.FileInput(fscr, inplace=True) as file:
             for line in file:
                 line_out = line
